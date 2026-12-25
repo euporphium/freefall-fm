@@ -29,11 +29,18 @@ public final class ElevenLabsProvider: SpeechProvider {
     private static let idleTimeout: TimeInterval = 30
 
     private let apiKey: @Sendable () async -> String?
+    private let baseURL: String
     private let session: URLSession
     private let reportedLimits = Mutex<[String: Int]>([:])
 
-    public init(apiKey: @escaping @Sendable () async -> String?, session: URLSession = .shared) {
+    /// `baseURL` is only for tests, which point it at a local server.
+    public init(
+        apiKey: @escaping @Sendable () async -> String?,
+        baseURL: String = "https://api.elevenlabs.io",
+        session: URLSession = .shared
+    ) {
         self.apiKey = apiKey
+        self.baseURL = baseURL
         self.session = session
     }
 
@@ -108,7 +115,7 @@ public final class ElevenLabsProvider: SpeechProvider {
     }
 
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        var components = URLComponents(string: "https://api.elevenlabs.io\(path)")!
+        var components = URLComponents(string: baseURL + path)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!, timeoutInterval: Self.idleTimeout)
         request.setValue(try await requireKey(), forHTTPHeaderField: "xi-api-key")
@@ -154,7 +161,7 @@ public final class ElevenLabsProvider: SpeechProvider {
     func httpRequest(_ text: String, _ voiceID: String, _ model: String, _ key: String) throws -> URLRequest {
         guard let voice = voiceID.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let url = URL(string:
-                "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream?output_format=\(Self.outputFormat)")
+                "\(baseURL)/v1/text-to-speech/\(voice)/stream?output_format=\(Self.outputFormat)")
         else { throw SpeechError.voiceUnavailable("Its ID is not valid.") }
         var request = URLRequest(url: url, timeoutInterval: Self.idleTimeout)
         request.httpMethod = "POST"
@@ -193,7 +200,8 @@ public final class ElevenLabsProvider: SpeechProvider {
         _ text: String, _ voiceID: String, _ model: String, _ key: String,
         yield: (Data) -> Void
     ) async throws {
-        var components = URLComponents(string: "wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input")!
+        // `http` becomes `ws`, and `https` becomes `wss`.
+        var components = URLComponents(string: "ws" + baseURL.dropFirst(4) + "/v1/text-to-dialogue/stream-input")!
         components.queryItems = [
             URLQueryItem(name: "model_id", value: model),
             URLQueryItem(name: "output_format", value: Self.outputFormat),

@@ -73,8 +73,17 @@ func click(_ point: CGPoint) {
     }
 }
 
+/// Keystrokes sent to the system land in whichever app has focus. Stop rather than type
+/// into someone else's window if focus has moved.
+func requireFocus() {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    else { fail("focus left Freefall FM (front is \(frontmost())), so nothing more was typed") }
+}
+
 func key(_ code: CGKeyCode, flags: CGEventFlags = [], unicode: String? = nil, toPid: pid_t? = nil) {
     for down in [true, false] {
+        // Checked before every key press; a release is always delivered.
+        if down, toPid == nil { pause(0); requireFocus() }
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
         event.flags = flags
         if let unicode {
