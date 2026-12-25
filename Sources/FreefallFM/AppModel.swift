@@ -20,7 +20,10 @@ final class AppModel {
 
     @ObservationIgnored private let keyStore: APIKeyStore
     @ObservationIgnored private let provider: ElevenLabsProvider
-    @ObservationIgnored private let hotKey = GlobalHotKey()
+    @ObservationIgnored private let speakKey = GlobalHotKey(id: 1)
+    @ObservationIgnored private let stopKey = GlobalHotKey(id: 2)
+    /// What the speak shortcut does. Set once there is something to summon.
+    @ObservationIgnored var summonAction: () -> Void = {}
     @ObservationIgnored private var previewPlayer: AVPlayer?
     @ObservationIgnored private var reload: Task<Void, Never>?
 
@@ -33,8 +36,9 @@ final class AppModel {
         queue = SpeechQueue(provider: provider, output: AudioPlayer()) {
             SpeechSettings(voiceID: preferences.voiceID, model: preferences.model)
         }
-        hotKey.action = { [weak self] in self?.stopSpeaking() }
-        registerHotKey()
+        speakKey.action = { [weak self] in self?.summonAction() }
+        stopKey.action = { [weak self] in self?.stopSpeaking() }
+        registerHotKeys()
         // Read the key now, so that any Keychain prompt appears at launch rather than
         // holding up the first message.
         Task { _ = try? await keyStore.key() }
@@ -102,21 +106,29 @@ final class AppModel {
         }
     }
 
-    // MARK: Hot key
+    // MARK: Hot keys
+
+    func setSpeakHotKey(_ combo: KeyCombo) {
+        guard !combo.matches(preferences.stopHotKey) else { return }
+        preferences.speakHotKey = combo
+    }
 
     func setStopHotKey(_ combo: KeyCombo) {
+        guard !combo.matches(preferences.speakHotKey) else { return }
         preferences.stopHotKey = combo
-        registerHotKey()
     }
 
-    /// Frees the shortcut while a new one is being recorded.
-    func suspendHotKey() {
-        hotKey.unregister()
+    /// Frees both shortcuts while a new one is being recorded.
+    func suspendHotKeys() {
+        speakKey.unregister()
+        stopKey.unregister()
     }
 
-    func registerHotKey() {
-        hotKeyError = hotKey.register(preferences.stopHotKey)
-            ? nil : "\(preferences.stopHotKey.display) is not available. Choose another."
+    func registerHotKeys() {
+        let taken = [(speakKey, preferences.speakHotKey), (stopKey, preferences.stopHotKey)]
+            .filter { !$0.0.register($0.1) }
+            .map(\.1.display)
+        hotKeyError = taken.isEmpty ? nil : "\(taken.joined(separator: " and ")) is not available. Choose another."
     }
 
     // MARK: Launch at login

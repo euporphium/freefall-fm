@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why a message could not be spoken, in words fit for the panel.
+/// Why a message could not be spoken, in words fit to show on screen.
 public enum SpeechError: Error, Equatable, Sendable {
     case missingAPIKey
     case keyAccessDenied

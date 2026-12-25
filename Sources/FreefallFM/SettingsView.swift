@@ -46,8 +46,13 @@ struct SettingsView: View {
             }
 
             Section("General") {
+                LabeledContent("Speak") {
+                    HotKeyRecorder(
+                        model: model, name: "Speak", combo: preferences.speakHotKey, record: model.setSpeakHotKey)
+                }
                 LabeledContent("Stop speaking") {
-                    HotKeyRecorder(model: model)
+                    HotKeyRecorder(
+                        model: model, name: "Stop speaking", combo: preferences.stopHotKey, record: model.setStopHotKey)
                 }
                 if let error = model.hotKeyError { warning(error) }
                 Toggle("Launch at login", isOn: Binding(
@@ -94,15 +99,18 @@ struct SettingsView: View {
 /// Click, then press the new shortcut. Escape cancels.
 private struct HotKeyRecorder: View {
     let model: AppModel
+    let name: String
+    let combo: KeyCombo
+    let record: (KeyCombo) -> Void
 
     @State private var monitor: Any?
 
     var body: some View {
-        Button(monitor == nil ? model.preferences.stopHotKey.display : "Press shortcut…") {
+        Button(monitor == nil ? combo.display : "Press shortcut…") {
             monitor == nil ? start() : finish()
         }
-        .accessibilityLabel("Stop speaking shortcut")
-        .accessibilityValue(model.preferences.stopHotKey.display)
+        .accessibilityLabel("\(name) shortcut")
+        .accessibilityValue(combo.display)
         .onDisappear { if monitor != nil { finish() } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             if monitor != nil { finish() }
@@ -110,12 +118,14 @@ private struct HotKeyRecorder: View {
     }
 
     private func start() {
-        model.suspendHotKey()
+        model.suspendHotKeys()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if Int(event.keyCode) == kVK_Escape {
                 finish()
-            } else if let combo = KeyCombo(event) {
-                model.setStopHotKey(combo)
+            } else if let new = KeyCombo(event),
+                      ![model.preferences.speakHotKey, model.preferences.stopHotKey]
+                          .contains(where: { new.matches($0) && !$0.matches(combo) }) {
+                record(new)
                 finish()
             } else {
                 NSSound.beep()
@@ -127,7 +137,7 @@ private struct HotKeyRecorder: View {
     private func finish() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        model.registerHotKey()
+        model.registerHotKeys()
     }
 }
 

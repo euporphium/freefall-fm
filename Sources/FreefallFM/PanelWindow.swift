@@ -1,32 +1,29 @@
 import AppKit
+import SwiftUI
 
-/// Everything about how the floating panel behaves as a *window* lives in this file,
-/// so it is cheap to change after testing against a particular input source.
+/// Everything about how the two temporary surfaces behave as *windows* lives in this
+/// file, so it is cheap to change after testing against a particular input source.
 ///
-/// Current configuration: a conventional, *activating* panel. Clicking it brings the app
-/// forward and makes the panel key, like any app window, so synthetic keystrokes have an
-/// ordinary key window to land in. If an input source turns out to need the other
-/// flavour, add `.nonactivatingPanel` to `styleMask`.
+/// Both are borderless, *non-activating* panels. The input becomes the key window, so
+/// keystrokes land in it, while the app you were in stays active and gets the keyboard
+/// back the moment the panel closes. The status pill never takes the keyboard at all.
+/// An input source that posts keystrokes to the *active app* rather than to the system
+/// would need `.nonactivatingPanel` removed, and the previous app re-activated on close.
 @MainActor
 enum PanelWindow {
-    static let styleMask: NSWindow.StyleMask = [.titled, .utilityWindow]
+    static let styleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
     static let level: NSWindow.Level = .floating
     static let collectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle,
     ]
-
-    private static let autosaveName = "FreefallPanel"
     private static let margin: CGFloat = 16
 
-    static func make(contentViewController: NSViewController) -> NSPanel {
-        let panel = FloatingPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 110),
-            styleMask: styleMask,
-            backing: .buffered,
-            defer: false
-        )
-        panel.title = "Freefall FM"
-        panel.contentViewController = contentViewController
+    static func make(title: String, takesKeyboard: Bool, content: some View) -> NSPanel {
+        let panel = OverlayPanel(contentRect: .zero, styleMask: styleMask, backing: .buffered, defer: false)
+        panel.takesKeyboard = takesKeyboard
+        panel.title = title  // Not drawn; names the window for accessibility.
+        panel.contentView = FirstMouseHostingView(rootView: content)
+        panel.setContentSize(panel.contentView!.fittingSize)
         panel.isFloatingPanel = true
         panel.level = level
         panel.collectionBehavior = collectionBehavior
@@ -34,24 +31,20 @@ enum PanelWindow {
         panel.becomesKeyOnlyIfNeeded = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        // `sharingType` is deliberately left at its default: the panel must be visible
-        // to screen capture.
-        panel.setContentSize(contentViewController.view.fittingSize)
-        restorePosition(of: panel)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.appearance = NSAppearance(named: .darkAqua)
+        // Hiding the app, to hand activation back, must not take the status with it.
+        panel.canHide = false
+        // `sharingType` is deliberately left at its default: both must be visible to
+        // screen capture.
         return panel
     }
 
-    /// Restores where the panel was last dragged, or puts it in the bottom-right corner.
-    private static func restorePosition(of panel: NSPanel) {
-        let restored = panel.setFrameUsingName(autosaveName)
-        let onScreen = NSScreen.screens.contains { $0.visibleFrame.intersects(panel.frame) }
-        if !restored || !onScreen {
-            moveToDefaultPosition(panel)
-        }
-        panel.setFrameAutosaveName(autosaveName)
-    }
-
-    private static func moveToDefaultPosition(_ panel: NSPanel) {
+    /// Bottom-right corner of the screen being worked on. A fixed place, so that anything
+    /// watching by screenshot knows where to look.
+    static func place(_ panel: NSPanel) {
         guard let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
         panel.setFrameOrigin(NSPoint(
             x: visible.maxX - panel.frame.width - margin,
@@ -60,10 +53,13 @@ enum PanelWindow {
     }
 }
 
-private final class FloatingPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+private final class OverlayPanel: NSPanel {
+    var takesKeyboard = false
+    override var canBecomeKey: Bool { takesKeyboard }
+    override var canBecomeMain: Bool { false }
+}
 
-    /// NSPanel closes on Escape by default. The panel must stay visible.
-    override func cancelOperation(_ sender: Any?) {}
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    /// One click on a button or the field is enough, even from another app.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

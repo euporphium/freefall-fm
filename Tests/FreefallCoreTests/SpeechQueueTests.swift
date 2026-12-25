@@ -106,8 +106,22 @@ struct SpeechQueueTests {
         #expect(queue.failure == .quotaExceeded)
         output.finishCurrent()
         await queue.drain()
-        // A later message that plays clears the error.
+        // A later message playing must not hide that "bad" was never heard.
+        #expect(queue.failure == .quotaExceeded)
+        #expect(queue.failedMessage == "bad")
+        #expect(queue.lastEnd == nil)
+    }
+
+    @Test func theNextBatchClearsAnOldFailure() async {
+        let provider = FakeProvider(failures: ["bad": .quotaExceeded]), output = FakeOutput()
+        let queue = makeQueue(provider, output)
+        queue.submit("bad")
+        await queue.drain()
+
+        queue.submit("good")
         #expect(queue.failure == nil)
+        await queue.drain()
+        #expect(queue.lastEnd == .spoken)
     }
 
     @Test(arguments: [

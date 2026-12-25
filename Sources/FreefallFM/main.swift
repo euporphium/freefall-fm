@@ -1,5 +1,6 @@
 import AppKit
 
+SpeechField.disableTypingCorrections()
 let application = NSApplication.shared
 let delegate = AppDelegate()
 application.delegate = delegate

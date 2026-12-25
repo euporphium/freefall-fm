@@ -1,68 +1,92 @@
 import AppKit
 import SwiftUI
 
-/// The single-line field the agent types into. AppKit rather than SwiftUI so that focus,
-/// Return handling and the accessibility label are exact.
-struct SpeechField: NSViewRepresentable {
-    static let label = "Freefall FM: type here and press Return to speak"
+/// The field the text is typed into. AppKit rather than SwiftUI so that focus, Return
+/// handling, the accessibility label and above all the exactness of the text are under
+/// control: none of the system's typing corrections may rewrite what was typed.
+final class SpeechField: NSTextField, NSTextFieldDelegate {
+    static let label = "Freefall FM message"
 
-    let onSubmit: (String) -> Void
+    var onSubmit: (String) -> Void = { _ in }
+    var onCancel: () -> Void = {}
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onSubmit: onSubmit)
+    init() {
+        super.init(frame: .zero)
+        placeholderString = "Say something, then press Return"
+        font = .systemFont(ofSize: 14)
+        textColor = .white
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        // Wraps, so a longer message can be checked before it is sent.
+        usesSingleLineMode = false
+        lineBreakMode = .byWordWrapping
+        cell?.wraps = true
+        cell?.isScrollable = false
+        maximumNumberOfLines = 0
+        isAutomaticTextCompletionEnabled = false
+        delegate = self
+        setAccessibilityLabel(Self.label)
+        setAccessibilityIdentifier("speech-field")
     }
 
-    func makeNSView(context: Context) -> NSTextField {
-        let field = FirstMouseTextField()
-        field.placeholderString = "Type here and press Return to speak"
-        field.bezelStyle = .roundedBezel
-        field.usesSingleLineMode = true
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
-        field.delegate = context.coordinator
-        field.setAccessibilityLabel(Self.label)
-        field.setAccessibilityIdentifier("speech-field")
-        return field
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Empties the field, including anything half-composed.
+    func clear() {
+        abortEditing()
+        stringValue = ""
     }
 
-    func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.onSubmit = onSubmit
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
-        // Keep a long message from widening the panel.
-        CGSize(width: proposal.width ?? 320, height: nsView.intrinsicContentSize.height)
-    }
-
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var onSubmit: (String) -> Void
-
-        init(onSubmit: @escaping (String) -> Void) {
-            self.onSubmit = onSubmit
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        if let editor = currentEditor() as? NSTextView {
+            editor.isAutomaticQuoteSubstitutionEnabled = false
+            editor.isAutomaticDashSubstitutionEnabled = false
+            editor.isAutomaticTextReplacementEnabled = false
+            editor.isAutomaticSpellingCorrectionEnabled = false
+            editor.isContinuousSpellCheckingEnabled = false
+            editor.smartInsertDeleteEnabled = false
+            editor.inlinePredictionType = .no
+            editor.writingToolsBehavior = .none
         }
+        return true
+    }
 
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:))
-                || selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))
-            else { return false }
-            // Leave an input method's half-composed text alone.
-            if textView.hasMarkedText() { return false }
+    /// The same, for the corrections that are only switched by user defaults.
+    static func disableTypingCorrections() {
+        for key in ["NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled"] {
+            UserDefaults.standard.set(false, forKey: key)
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // Leave an input method's half-composed text alone.
+        if textView.hasMarkedText() { return false }
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)),
+             #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             let text = textView.string
-            // Clearing in place (rather than ending editing) keeps focus in the field.
-            textView.string = ""
-            control.stringValue = ""
+            clear()
             onSubmit(text)
-            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            onCancel()
+        default:
+            return false
         }
+        return true
     }
 }
 
-private final class FirstMouseTextField: NSTextField {
-    /// The click that activates the app should also land in the field.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+struct SpeechFieldView: NSViewRepresentable {
+    let field: SpeechField
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        window?.initialFirstResponder = self
+    func makeNSView(context: Context) -> SpeechField { field }
+    func updateNSView(_ field: SpeechField, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SpeechField, context: Context) -> CGSize? {
+        // Keep a long message from resizing the panel.
+        CGSize(width: proposal.width ?? 320, height: proposal.height ?? 54)
     }
 }

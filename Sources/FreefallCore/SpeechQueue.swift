@@ -23,14 +23,25 @@ public struct SpeechSettings: Sendable {
 
 /// Speaks messages one at a time, in the order submitted. A message that fails is dropped
 /// and reported, and the queue carries on.
+///
+/// A *batch* runs from a message submitted while idle until the queue is empty again. A
+/// failure stays reported until the next batch, so that a later message playing fine
+/// cannot hide that an earlier one was never heard.
 @MainActor @Observable
 public final class SpeechQueue {
     public private(set) var isSpeaking = false
     public private(set) var queuedCount = 0
     /// The message being spoken, or the most recent one.
     public private(set) var lastLine = ""
-    /// Why the latest failed message was dropped. Cleared by the next one that plays.
+    /// Why the latest failed message of this batch was dropped. Cleared by the next batch,
+    /// by `stop` and by `dismissFailure`.
     public private(set) var failure: SpeechError?
+    /// The message `failure` is about.
+    public private(set) var failedMessage = ""
+    /// How the last batch ended. Nil before the first one, and after one with a failure.
+    public private(set) var lastEnd: BatchEnd?
+
+    public enum BatchEnd: Sendable { case spoken, stopped }
 
     @ObservationIgnored private let provider: any SpeechProvider
     @ObservationIgnored private let output: any AudioOutput
@@ -51,11 +62,16 @@ public final class SpeechQueue {
     public func submit(_ text: String) {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { return }
-        pending.append(message)
-        queuedCount = pending.count
         if worker == nil {
+            failure = nil
+            lastEnd = nil
+            lastLine = message
             isSpeaking = true
-            worker = Task { await run() }
+            // The first message is not "queued", even before the worker gets to it.
+            worker = Task { await run(startingWith: message) }
+        } else {
+            pending.append(message)
+            queuedCount = pending.count
         }
     }
 
@@ -66,7 +82,12 @@ public final class SpeechQueue {
         output.stop()
         pending.removeAll()
         queuedCount = 0
+        if isSpeaking { lastEnd = .stopped }
         isSpeaking = false
+        failure = nil
+    }
+
+    public func dismissFailure() {
         failure = nil
     }
 
@@ -77,21 +98,23 @@ public final class SpeechQueue {
 
     // A cancelled worker must not touch state: `stop` has already reset it, and a newer
     // worker may be running.
-    private func run() async {
-        while !Task.isCancelled, !pending.isEmpty {
-            let message = pending.removeFirst()
-            queuedCount = pending.count
+    private func run(startingWith first: String) async {
+        var next: String? = first
+        while !Task.isCancelled, let message = next {
             lastLine = message
             do {
                 try await speak(message)
-                if Task.isCancelled { return }
-                failure = nil
             } catch {
                 if Task.isCancelled { return }
                 failure = .describing(error)
+                failedMessage = message
             }
+            if Task.isCancelled { return }
+            next = pending.isEmpty ? nil : pending.removeFirst()
+            queuedCount = pending.count
         }
         if Task.isCancelled { return }
+        lastEnd = failure == nil ? .spoken : nil
         isSpeaking = false
         worker = nil
     }

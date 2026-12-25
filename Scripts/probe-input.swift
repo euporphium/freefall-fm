@@ -1,17 +1,19 @@
 #!/usr/bin/env swift
-// Proves that the running Freefall FM panel takes focus and receives synthetic input.
+// Proves that the running Freefall FM can be summoned, takes exact text, reports its
+// status and gives the keyboard back.
 //
-// It clicks and types with CGEvent, the way an input-synthesizing agent would, then reads
-// the result back through the accessibility tree. It moves the real cursor for a few
-// seconds. The terminal running it needs Accessibility permission.
+// It presses the default speak shortcut and types with CGEvent, the way an
+// input-synthesizing agent would, then reads the result through the accessibility tree.
+// The terminal running it needs Accessibility permission. Leave the keyboard and mouse
+// alone for the few seconds it runs.
 //
-//   swift Scripts/probe-input.swift [pid-of-app-to-start-from]
+//   swift Scripts/probe-input.swift
 //
-// Anything it types is spoken aloud if an API key and voice are configured.
+// What it types is sent to ElevenLabs and spoken aloud if a key and voice are configured.
 import AppKit
 import ApplicationServices
 
-let bundleID = "fm.freefall.FreefallFM"
+let bundleID = ProcessInfo.processInfo.environment["FREEFALL_BUNDLE_ID"] ?? "fm.freefall.FreefallFM"
 
 func fail(_ message: String) -> Never {
     print("FAIL: \(message)")
@@ -37,72 +39,71 @@ func find(_ element: AXUIElement, where matches: (AXUIElement) -> Bool) -> AXUIE
 }
 
 let axApp = AXUIElementCreateApplication(app.processIdentifier)
-func element(describedAs label: String) -> AXUIElement? {
-    for window in attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
-        if let found = find(window, where: {
-            (attribute($0, kAXDescriptionAttribute) as? String)?.hasPrefix(label) == true
-        }) { return found }
-    }
-    return nil
+let inputWindow = "Freefall FM", statusWindow = "Freefall FM status"
+
+/// Only windows that are on screen are listed, so nil also means "not showing".
+func window(_ title: String) -> AXUIElement? {
+    (attribute(axApp, kAXWindowsAttribute) as? [AXUIElement] ?? [])
+        .first { attribute($0, kAXTitleAttribute) as? String == title }
 }
 
-guard let field = element(describedAs: "Freefall FM: type here") else { fail("field not found in the accessibility tree") }
-
-func fieldValue() -> String { attribute(field, kAXValueAttribute) as? String ?? "" }
-func lastLine() -> String {
-    element(describedAs: "Last line spoken").flatMap { attribute($0, kAXValueAttribute) as? String } ?? ""
+func value(_ title: String, _ label: String) -> String? {
+    guard let window = window(title),
+          let element = find(window, where: { attribute($0, kAXDescriptionAttribute) as? String == label })
+    else { return nil }
+    return attribute(element, kAXValueAttribute) as? String
 }
-func frontmost() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "?" }
+
 func pause(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
 
-func fieldCenter() -> CGPoint {
-    var position = CGPoint.zero
-    var size = CGSize.zero
-    AXValueGetValue(attribute(field, kAXPositionAttribute) as! AXValue, .cgPoint, &position)
-    AXValueGetValue(attribute(field, kAXSizeAttribute) as! AXValue, .cgSize, &size)
-    return CGPoint(x: position.x + size.width / 2, y: position.y + size.height / 2)
+/// The app that keystrokes go to, which is not the frontmost one while the input is up.
+func keyboardOwner() -> pid_t {
+    var pid: pid_t = 0
+    if let focused = attribute(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute) {
+        AXUIElementGetPid(focused as! AXUIElement, &pid)
+    }
+    return pid
 }
 
 let source = CGEventSource(stateID: .hidSystemState)
 
-func click(_ point: CGPoint) {
-    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        pause(0.05)
-    }
-}
-
-/// Keystrokes sent to the system land in whichever app has focus. Stop rather than type
-/// into someone else's window if focus has moved.
-func requireFocus() {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
-    else { fail("focus left Freefall FM (front is \(frontmost())), so nothing more was typed") }
-}
-
-func key(_ code: CGKeyCode, flags: CGEventFlags = [], unicode: String? = nil, toPid: pid_t? = nil) {
+func post(_ code: CGKeyCode, flags: CGEventFlags = [], unicode: String? = nil) {
     for down in [true, false] {
-        // Checked before every key press; a release is always delivered.
-        if down, toPid == nil { pause(0); requireFocus() }
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { continue }
         event.flags = flags
         if let unicode {
             let units = Array(unicode.utf16)
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         }
-        if let toPid { event.postToPid(toPid) } else { event.post(tap: .cghidEventTap) }
+        event.post(tap: .cghidEventTap)
         pause(0.01)
     }
 }
 
-func type(_ text: String, toPid: pid_t? = nil) {
-    for character in text { key(0, unicode: String(character), toPid: toPid) }
+/// Keystrokes land wherever the keyboard is. Stop rather than type into someone else's
+/// window if that is not Freefall FM.
+func key(_ code: CGKeyCode, unicode: String? = nil) {
+    pause(0)
+    guard keyboardOwner() == app.processIdentifier
+    else { fail("the keyboard left Freefall FM, so nothing more was typed") }
+    post(code, unicode: unicode)
+}
+
+func type(_ text: String) {
+    for character in text { key(0, unicode: String(character)) }
     pause(0.3)
 }
 
-func pressReturn(toPid: pid_t? = nil) {
-    key(36, toPid: toPid)
-    pause(0.4)
+/// ⌃⌥⌘Space. Only Freefall FM acts on it, so it needs no focus check.
+func summon() {
+    post(49, flags: [.maskControl, .maskAlternate, .maskCommand])
+    pause(0.6)
+}
+
+var failures = 0
+func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+    if !ok { failures += 1 }
+    print("\(ok ? "PASS" : "FAIL")  \(name)  \(detail)")
 }
 
 /// Waits until nobody has touched the keyboard or mouse for a moment.
@@ -115,84 +116,34 @@ func waitForIdle() {
     }
 }
 
-/// The app to start from. Pass a process ID to test on top of that app instead of
-/// Finder, for example one that is in full screen.
-func deactivateTarget() {
-    let other = CommandLine.arguments.dropFirst().first.flatMap { pid_t($0) }
-        .flatMap { NSRunningApplication(processIdentifier: $0) }
-        ?? NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-    other?.activate()
-    pause(0.8)
-}
-
-var failures = 0
-func check(_ name: String, _ expected: String) {
-    pause(0.2)
-    let ok = lastLine() == expected && fieldValue().isEmpty
-    if !ok { failures += 1 }
-    print("\(ok ? "PASS" : "FAIL")  \(name): last=\(lastLine().debugDescription) field=\(fieldValue().debugDescription) front=\(frontmost())")
-}
-
 waitForIdle()
-let originalMouse = CGEvent(source: nil)?.location
-let originalClipboard = NSPasteboard.general.string(forType: .string)
+let previous = NSWorkspace.shared.frontmostApplication?.processIdentifier
 
-// 1. From another app: click the field, type, press Return.
-deactivateTarget()
-print("      before click, front=\(frontmost())")
-click(fieldCenter())
-pause(0.5)
-print("      after click,  front=\(frontmost())")
-type("Probe one, typed after a click.")
-pressReturn()
-check("click, type, Return from an inactive app", "Probe one, typed after a click.")
+summon()
+check("the shortcut shows the input", window(inputWindow) != nil)
+check("the input has the keyboard", keyboardOwner() == app.processIdentifier)
+check("the previous app stays frontmost", NSWorkspace.shared.frontmostApplication?.processIdentifier == previous)
 
-// 2. A second message with no click in between: the field kept focus.
-type("Probe two, no extra click.")
-pressReturn()
-check("second message without clicking", "Probe two, no extra click.")
+// Everything the system likes to "correct".
+let text = "Probe: \"it's\" -- fine...  (c) omw teh i  end. ok"
+type(text)
+let typed = value(inputWindow, "Freefall FM message")
+check("the text is exactly as typed", typed == text, typed.debugDescription)
 
-// 3. Non-ASCII text delivered as one large keyboard event.
-key(0, unicode: "Probe three: café, naïve — 👋")
-pause(0.3)
-pressReturn()
-check("unicode string in a single event", "Probe three: café, naïve — 👋")
+key(36)  // Return
+pause(0.6)
+check("Return hides the input", window(inputWindow) == nil)
+let status = value(statusWindow, "Status") ?? "<no status shown>"
+let detail = value(statusWindow, "Status detail") ?? ""
+check("a status is shown", ["Speaking", "Idle", "Error"].contains { status.hasPrefix($0) }, "\(status): \(detail)")
+check("the keyboard is back where it was", keyboardOwner() == previous)
 
-// 4. Paste.
-NSPasteboard.general.clearContents()
-NSPasteboard.general.setString("Probe four, pasted.", forType: .string)
-key(9, flags: .maskCommand)
-pause(0.3)
-pressReturn()
-check("Command-V paste", "Probe four, pasted.")
+summon()
+check("the next summon is empty", value(inputWindow, "Freefall FM message") == "")
+check("the status is readable on demand", value(inputWindow, "Status") != nil, value(inputWindow, "Status") ?? "")
+key(53)  // Escape
+pause(0.4)
+check("Escape hides the input", window(inputWindow) == nil)
 
-// 5. Events posted straight to the app's process.
-type("Probe five, posted to the process.", toPid: app.processIdentifier)
-pressReturn(toPid: app.processIdentifier)
-check("keystrokes posted to the pid", "Probe five, posted to the process.")
-
-// 6. Value set through the accessibility API, then Return.
-AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, "Probe six, set through accessibility." as CFString)
-pause(0.2)
-pressReturn()
-check("accessibility set value + Return", "Probe six, set through accessibility.")
-
-// 7. Whitespace-only input is ignored.
-type("    ")
-pressReturn()
-if lastLine() == "Probe six, set through accessibility." { print("PASS  whitespace-only ignored") }
-else { failures += 1; print("FAIL  whitespace-only: last=\(lastLine().debugDescription)") }
-
-// 8. Escape must not close the panel.
-key(53)
-pause(0.3)
-type("Probe eight, after Escape.")
-pressReturn()
-check("Escape does not close the panel", "Probe eight, after Escape.")
-
-NSPasteboard.general.clearContents()
-if let originalClipboard { NSPasteboard.general.setString(originalClipboard, forType: .string) }
-if let originalMouse { CGWarpMouseCursorPosition(originalMouse) }
-deactivateTarget()
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
