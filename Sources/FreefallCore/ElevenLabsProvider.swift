@@ -28,14 +28,14 @@ public final class ElevenLabsProvider: SpeechProvider {
     /// Longest silence from the server before a request is abandoned.
     private static let idleTimeout: TimeInterval = 30
 
-    private let apiKey: @Sendable () async -> String?
+    private let apiKey: @Sendable () async throws -> String?
     private let baseURL: String
     private let session: URLSession
     private let reportedLimits = Mutex<[String: Int]>([:])
 
     /// `baseURL` is only for tests, which point it at a local server.
     public init(
-        apiKey: @escaping @Sendable () async -> String?,
+        apiKey: @escaping @Sendable () async throws -> String?,
         baseURL: String = "https://api.elevenlabs.io",
         session: URLSession = .shared
     ) {
@@ -132,7 +132,7 @@ public final class ElevenLabsProvider: SpeechProvider {
     }
 
     private func requireKey() async throws -> String {
-        guard let key = await apiKey(), !key.isEmpty else { throw SpeechError.missingAPIKey }
+        guard let key = try await apiKey(), !key.isEmpty else { throw SpeechError.missingAPIKey }
         return key
     }
 

@@ -3,6 +3,7 @@ import Foundation
 /// Why a message could not be spoken, in words fit for the panel.
 public enum SpeechError: Error, Equatable, Sendable {
     case missingAPIKey
+    case keyAccessDenied
     case invalidAPIKey
     case noVoiceSelected
     case quotaExceeded
@@ -17,6 +18,7 @@ public enum SpeechError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .missingAPIKey: "No ElevenLabs API key. Add one in Settings."
+        case .keyAccessDenied: "macOS did not allow reading the API key from your Keychain."
         case .invalidAPIKey: "ElevenLabs rejected the API key. Check it in Settings."
         case .noVoiceSelected: "No voice selected. Choose one in Settings."
         case .quotaExceeded: "ElevenLabs credits are used up."

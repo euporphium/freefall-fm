@@ -1,3 +1,4 @@
+import FreefallCore
 import Foundation
 import Security
 
@@ -11,14 +12,15 @@ actor APIKeyStore {
     ]
     private var cached: String?
 
-    func key() -> String? {
+    /// Nil when no key is saved. Throws if one is there but macOS will not hand it over.
+    func key() throws -> String? {
         if let cached { return cached }
         var lookup = query
         lookup[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data
-        else { return nil }
+        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw SpeechError.keyAccessDenied }
         cached = String(decoding: data, as: UTF8.self)
         return cached
     }

@@ -152,12 +152,13 @@ struct SpeechQueueTests {
 
     @Test func settingsChangesApplyToTheNextMessage() async {
         let provider = FakeProvider(), output = FakeOutput()
-        var voice = "first"
-        let queue = makeQueue(provider, output) { SpeechSettings(voiceID: voice, model: "m") }
+        @MainActor final class Choice { var voice = "first" }
+        let choice = Choice()
+        let queue = makeQueue(provider, output) { SpeechSettings(voiceID: choice.voice, model: "m") }
 
         queue.submit("a")
         await queue.drain()
-        voice = "second"
+        choice.voice = "second"
         queue.submit("b")
         await queue.drain()
 

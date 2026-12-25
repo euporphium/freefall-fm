@@ -26,7 +26,7 @@ final class AppModel {
 
     init() {
         let keyStore = APIKeyStore()
-        let provider = ElevenLabsProvider(apiKey: { await keyStore.key() })
+        let provider = ElevenLabsProvider(apiKey: { try await keyStore.key() })
         let preferences = preferences
         self.keyStore = keyStore
         self.provider = provider
@@ -35,6 +35,9 @@ final class AppModel {
         }
         hotKey.action = { [weak self] in self?.stopSpeaking() }
         registerHotKey()
+        // Read the key now, so that any Keychain prompt appears at launch rather than
+        // holding up the first message.
+        Task { _ = try? await keyStore.key() }
     }
 
     func stopSpeaking() {
@@ -46,7 +49,7 @@ final class AppModel {
     // MARK: API key, voices and models
 
     func apiKey() async -> String {
-        await keyStore.key() ?? ""
+        (try? await keyStore.key()) ?? ""
     }
 
     func saveAPIKey(_ key: String) async {
