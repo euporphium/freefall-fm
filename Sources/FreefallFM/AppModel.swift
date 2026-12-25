@@ -76,7 +76,9 @@ final class AppModel {
             } catch {
                 if Task.isCancelled { return }
                 voices = []
-                loadError = SpeechError.describing(error).message
+                // Settings already asks for a key that is missing.
+                let error = SpeechError.describing(error)
+                loadError = error == .missingAPIKey ? nil : error.message
             }
             // A restricted key may be able to list voices but not models.
             if let fetched = try? await provider.models(), !Task.isCancelled, !fetched.isEmpty {

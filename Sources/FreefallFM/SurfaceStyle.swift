@@ -1,59 +1,69 @@
 import FreefallCore
 import SwiftUI
 
-/// Colors for the temporary surfaces. They sit on top of anything, so the background is
-/// opaque and every color is fixed: contrast never depends on what is behind.
+/// The look of the two temporary surfaces. They sit on top of anything, so the background
+/// is opaque and every color is fixed: contrast never depends on what is behind.
+///
+/// There is one color, and it means something went wrong. Everything else is quiet.
 enum SurfaceStyle {
-    static let width: CGFloat = 420
-    static let background = Color(white: 0.11)
-    static let text = Color.white
-    static let secondaryText = Color(white: 0.78)
+    static let width: CGFloat = 400
+    /// Room for a heading and two lines. Shorter content is centered in it, so the input
+    /// and the status card that takes its place are the same size.
+    static let minHeight: CGFloat = 74
+    static let inset: CGFloat = 18
+    static let background = Color(white: 0.15)
+    static let text = Color(white: 0.96)
+    static let secondaryText = Color(white: 0.72)
+    static let warning = Color(red: 1, green: 0.72, blue: 0.28)
 
-    static func tint(_ kind: SpeechStatus.Kind) -> Color {
-        switch kind {
-        case .failed: Color(red: 1, green: 0.72, blue: 0.28)
-        case .speaking: Color(red: 0.47, green: 0.75, blue: 1)
-        case .spoken: Color(red: 0.45, green: 0.87, blue: 0.53)
-        case .ready, .stopped: secondaryText
-        }
-    }
+    static let headingSize: CGFloat = 13
+    static let bodySize: CGFloat = 14
 
-    static func symbol(_ kind: SpeechStatus.Kind) -> String {
+    static func symbol(_ kind: SpeechStatus.Kind) -> String? {
         switch kind {
         case .failed: "exclamationmark.triangle.fill"
         case .speaking: "speaker.wave.2.fill"
-        case .spoken: "checkmark.circle.fill"
-        case .stopped: "stop.circle.fill"
-        case .ready: "circle.fill"
+        case .spoken: "checkmark"
+        case .stopped: "stop.fill"
+        case .ready: nil
         }
     }
 }
 
 extension View {
-    /// The card both surfaces are drawn on. The light rim separates it from dark
-    /// backgrounds, the window shadow from light ones.
+    /// The card both surfaces are drawn on. The rim separates it from dark backgrounds,
+    /// the window shadow from light ones.
     func surfaceCard() -> some View {
-        padding(12)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return padding(.horizontal, SurfaceStyle.inset)
+            .padding(.vertical, 11)
             .frame(width: SurfaceStyle.width)
-            .background(SurfaceStyle.background, in: .rect(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.4), lineWidth: 1))
+            .frame(minHeight: SurfaceStyle.minHeight)
+            .background(SurfaceStyle.background, in: shape)
+            .overlay(shape.strokeBorder(
+                .linearGradient(colors: [.white.opacity(0.28), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 1))
             .foregroundStyle(SurfaceStyle.text)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Icon and words together, so the state never rests on color alone.
+/// The state in words, with a shape to know it by at a glance.
 struct StatusLabel: View {
     let status: SpeechStatus
+    var color = SurfaceStyle.text
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: SurfaceStyle.symbol(status.kind))
-                .frame(width: 16)
-            Text(status.title)
-                .lineLimit(1)
+            if let symbol = SurfaceStyle.symbol(status.kind) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    // One width for every symbol, so the words start in the same place.
+                    .frame(width: 15, alignment: .leading)
+            }
+            Text(status.title).lineLimit(1)
         }
-        .font(.system(size: 13, weight: .semibold))
-        .foregroundStyle(SurfaceStyle.tint(status.kind))
+        .foregroundStyle(status.kind == .failed ? SurfaceStyle.warning : color)
         .accessibilityElement(children: .ignore)
         // Without a role, the value is not exposed to anything reading the tree.
         .accessibilityAddTraits(.isStaticText)
@@ -62,16 +72,13 @@ struct StatusLabel: View {
     }
 }
 
-/// The line concerned, or the reason it failed. Two lines, always reserved, so nothing
-/// moves when the state changes.
+/// The line concerned, or the reason it failed.
 struct StatusDetail: View {
     let status: SpeechStatus
 
     var body: some View {
         Text(status.detail)
-            .font(.system(size: 12))
             .foregroundStyle(SurfaceStyle.secondaryText)
-            .lineLimit(2, reservesSpace: true)
             .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(status.detail)

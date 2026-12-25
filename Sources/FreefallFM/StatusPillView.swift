@@ -7,32 +7,35 @@ struct StatusPillView: View {
     let stop: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        // The button is centered on the card, so it stays put when the text changes.
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 StatusLabel(status: queue.status)
-                Spacer()
-                switch queue.status.kind {
-                case .speaking: button("Stop", action: stop)
-                case .failed: button("Dismiss", action: queue.dismissFailure)
-                default: EmptyView()
-                }
+                    .font(.system(size: SurfaceStyle.headingSize, weight: .semibold))
+                StatusDetail(status: queue.status)
+                    .font(.system(size: 13))
+                    // An error is worth a third line: the reason must not be cut off.
+                    .lineLimit(queue.status.kind == .failed ? 3 : 2)
             }
-            .frame(height: 22)
-            StatusDetail(status: queue.status)
+            switch queue.status.kind {
+            case .speaking: Button("Stop", action: stop)
+            case .failed: Button("Dismiss", action: queue.dismissFailure)
+            default: EmptyView()
+            }
         }
+        .buttonStyle(CardButtonStyle())
         .surfaceCard()
     }
+}
 
-    private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(.white.opacity(0.14), in: .capsule)
-                .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 1))
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
+private struct CardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(.white.opacity(configuration.isPressed ? 0.24 : 0.13), in: .capsule)
+            .contentShape(.capsule)
+            .fixedSize()
     }
 }

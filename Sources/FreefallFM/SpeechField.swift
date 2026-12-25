@@ -6,6 +6,7 @@ import SwiftUI
 /// control: none of the system's typing corrections may rewrite what was typed.
 final class SpeechField: NSTextField, NSTextFieldDelegate {
     static let label = "Freefall FM message"
+    private static let maximumLines: CGFloat = 8
 
     var onSubmit: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
@@ -13,8 +14,8 @@ final class SpeechField: NSTextField, NSTextFieldDelegate {
     init() {
         super.init(frame: .zero)
         placeholderString = "Say something, then press Return"
-        font = .systemFont(ofSize: 14)
-        textColor = .white
+        font = .systemFont(ofSize: SurfaceStyle.bodySize)
+        textColor = NSColor(SurfaceStyle.text)
         isBordered = false
         drawsBackground = false
         focusRingType = .none
@@ -37,6 +38,21 @@ final class SpeechField: NSTextField, NSTextFieldDelegate {
     func clear() {
         abortEditing()
         stringValue = ""
+        invalidateIntrinsicContentSize()
+    }
+
+    /// As tall as the text, up to `maximumLines`; beyond that it scrolls.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        guard let sizer = cell?.copy() as? NSTextFieldCell else { return 0 }
+        func height(of text: String) -> CGFloat {
+            sizer.stringValue = text
+            return sizer.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height
+        }
+        return min(height(of: currentEditor()?.string ?? stringValue), height(of: "") * Self.maximumLines)
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        invalidateIntrinsicContentSize()
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -86,7 +102,7 @@ struct SpeechFieldView: NSViewRepresentable {
     func updateNSView(_ field: SpeechField, context: Context) {}
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: SpeechField, context: Context) -> CGSize? {
-        // Keep a long message from resizing the panel.
-        CGSize(width: proposal.width ?? 320, height: proposal.height ?? 54)
+        let width = proposal.width ?? SurfaceStyle.width
+        return CGSize(width: width, height: nsView.height(forWidth: width))
     }
 }

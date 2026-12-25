@@ -45,8 +45,7 @@ final class Overlay: NSObject, NSWindowDelegate {
     /// presses the shortcut need not know whether the input is already open, and what
     /// they type next is the whole message.
     func summon() {
-        hidePill?.cancel()
-        pill.orderOut(nil)
+        removePill()
         field.clear()
         if !input.isVisible { PanelWindow.place(input) }
         input.makeKeyAndOrderFront(nil)
@@ -102,16 +101,36 @@ final class Overlay: NSObject, NSWindowDelegate {
             hidePill = Task { [weak self] in
                 try? await Task.sleep(for: Self.linger)
                 guard !Task.isCancelled else { return }
-                self?.pill.orderOut(nil)
+                await self?.fadePill()
             }
         case .ready:
-            pill.orderOut(nil)
+            removePill()
         }
     }
 
     private func showPill() {
         hidePill?.cancel()
+        // Takes over from a fade that is under way.
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = 0
+            pill.animator().alphaValue = 1
+        }
         if !pill.isVisible { PanelWindow.place(pill) }
         pill.orderFrontRegardless()
+    }
+
+    private func removePill() {
+        hidePill?.cancel()
+        pill.orderOut(nil)
+    }
+
+    /// Leaving by itself, the card should not catch the eye.
+    private func fadePill() async {
+        await NSAnimationContext.runAnimationGroup {
+            $0.duration = 0.4
+            pill.animator().alphaValue = 0
+        }
+        guard !Task.isCancelled else { return }
+        pill.orderOut(nil)
     }
 }

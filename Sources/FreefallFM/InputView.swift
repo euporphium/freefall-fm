@@ -1,25 +1,37 @@
 import FreefallCore
 import SwiftUI
 
-/// The summoned input: what it is, what the app is doing, and somewhere to type.
+/// The summoned input: what it is, what the app is doing, and somewhere to type. The card
+/// itself is the field; it grows with the text.
 struct InputView: View {
     let queue: SpeechQueue
     let field: SpeechField
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text("Freefall FM")
-                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                StatusLabel(status: queue.status)
+                StatusLabel(status: queue.status, color: SurfaceStyle.secondaryText)
             }
+            .font(.system(size: SurfaceStyle.headingSize, weight: .medium))
+            .foregroundStyle(SurfaceStyle.secondaryText)
+
             SpeechFieldView(field: field)
-                .frame(height: 54)
-                .padding(6)
-                .background(.white.opacity(0.08), in: .rect(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.55), lineWidth: 1))
-            StatusDetail(status: queue.status)
+                // The text editor draws a little outside the field: room the caret needs at
+                // the sides, but above it would show the feet of a line scrolled away.
+                .mask { Rectangle().padding(.horizontal, -4) }
+
+            if !queue.status.detail.isEmpty {
+                Rectangle()
+                    .fill(.white.opacity(0.1))
+                    .frame(height: 1)
+                    .padding(.top, 5)
+                    .padding(.bottom, 3)
+                StatusDetail(status: queue.status)
+                    .font(.system(size: 12))
+                    .lineLimit(2)
+            }
         }
         .surfaceCard()
     }

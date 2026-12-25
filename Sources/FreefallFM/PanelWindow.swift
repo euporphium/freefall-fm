@@ -43,9 +43,11 @@ enum PanelWindow {
     }
 
     /// Bottom-right corner of the screen being worked on. A fixed place, so that anything
-    /// watching by screenshot knows where to look.
+    /// watching by screenshot knows where to look. The surfaces grow up from it.
     static func place(_ panel: NSPanel) {
         guard let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
+        // The content may have changed size while it was hidden.
+        panel.layoutIfNeeded()
         panel.setFrameOrigin(NSPoint(
             x: visible.maxX - panel.frame.width - margin,
             y: visible.minY + margin
@@ -57,6 +59,17 @@ private final class OverlayPanel: NSPanel {
     var takesKeyboard = false
     override var canBecomeKey: Bool { takesKeyboard }
     override var canBecomeMain: Bool { false }
+
+    /// The content decides the size. Grow up and to the left, so the corner stays put.
+    override func setFrame(_ frame: NSRect, display: Bool) {
+        var frame = frame
+        if frame.size != self.frame.size {
+            frame.origin = NSPoint(x: self.frame.maxX - frame.width, y: self.frame.minY)
+        }
+        super.setFrame(frame, display: display)
+        // The shadow is drawn from the content's shape, which has changed with it.
+        invalidateShadow()
+    }
 }
 
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {

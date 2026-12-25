@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import FreefallCore
 
 /// The menu bar item: the app's only permanent presence.
@@ -47,8 +48,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        speakItem.badge = NSMenuItemBadge(string: model.preferences.speakHotKey.display)
-        stop.badge = NSMenuItemBadge(string: model.preferences.stopHotKey.display)
+        speakItem.show(model.preferences.speakHotKey)
+        stop.show(model.preferences.stopHotKey)
     }
 
     @objc private func showInput() {
@@ -59,4 +60,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func showSettings() { openSettings() }
 
     @objc private func stopSpeaking() { model.stopSpeaking() }
+}
+
+private extension NSMenuItem {
+    /// Shows a global shortcut the way the menu shows its own.
+    func show(_ combo: KeyCombo) {
+        let named: [String: Int] = [
+            "Space": 0x20, "↩": 0x0D, "⇥": 0x09, "⌫": 0x08,
+            "←": NSLeftArrowFunctionKey, "→": NSRightArrowFunctionKey,
+            "↑": NSUpArrowFunctionKey, "↓": NSDownArrowFunctionKey,
+        ]
+        let functionKey = combo.key.count > 1 && combo.key.hasPrefix("F") ? Int(combo.key.dropFirst()) : nil
+        let code = named[combo.key] ?? functionKey.map { NSF1FunctionKey + $0 - 1 }
+        keyEquivalent = code.flatMap(UnicodeScalar.init).map { String($0) } ?? combo.key.lowercased()
+
+        let flags: [(Int, NSEvent.ModifierFlags)] = [
+            (controlKey, .control), (optionKey, .option), (shiftKey, .shift), (cmdKey, .command),
+        ]
+        keyEquivalentModifierMask = flags.reduce(into: []) { mask, flag in
+            if combo.modifiers & UInt32(flag.0) != 0 { mask.insert(flag.1) }
+        }
+    }
 }

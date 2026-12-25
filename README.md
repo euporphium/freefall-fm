@@ -51,7 +51,7 @@ doing?" at any time.
 2. Paste your [ElevenLabs API key](https://elevenlabs.io/app/settings/api-keys). It is stored only
    in your login Keychain. If you restrict the key, it needs access to text to speech, voices and
    models.
-3. Choose a **Voice** and press **Preview Voice**. On ElevenLabs' free plan, Voice Library voices
+3. Choose a **Voice** and press ▶ to hear it. On ElevenLabs' free plan, Voice Library voices
    do not work through the API.
 4. Leave **Model** on *Eleven v4 Turbo*, or choose another.
 5. Press ⌃⌥⌘Space, type something and press Return.

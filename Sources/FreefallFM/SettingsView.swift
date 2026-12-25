@@ -14,28 +14,42 @@ struct SettingsView: View {
         @Bindable var preferences = model.preferences
         Form {
             Section("ElevenLabs") {
-                SecureField("API key", text: $apiKey, prompt: Text("Paste your key"))
-                    .onSubmit { commitKey() }
-                    .onChange(of: apiKey) { commitKey(after: .seconds(1)) }
-                    .disabled(!keyLoaded)
-                note("Stored in your Keychain.")
+                SecureField(text: $apiKey, prompt: Text("Paste your key")) {
+                    Text("API key")
+                    Text("Stored in your Keychain")
+                }
+                .onSubmit { commitKey() }
+                .onChange(of: apiKey) { commitKey(after: .seconds(1)) }
+                .disabled(!keyLoaded)
                 if let error = model.keyError { warning(error) }
 
-                Picker("Voice", selection: $preferences.voiceID) {
-                    Text("Choose a voice").tag("")
-                    ForEach(model.voices) { Text($0.name).tag($0.id) }
-                    if !preferences.voiceID.isEmpty, !model.voices.contains(where: { $0.id == preferences.voiceID }) {
-                        Text("Saved voice (\(preferences.voiceID))").tag(preferences.voiceID)
+                LabeledContent("Voice") {
+                    if model.isLoading {
+                        ProgressView().controlSize(.small)
+                    } else if model.voices.contains(where: { $0.id == preferences.voiceID }) {
+                        Button("Preview Voice", systemImage: "play.fill") { model.previewVoice() }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .help("Preview Voice")
+                    }
+                    Picker("Voice", selection: $preferences.voiceID) {
+                        Text("Choose a voice").tag("")
+                        ForEach(model.voices) { Text($0.name).tag($0.id) }
+                        if !preferences.voiceID.isEmpty, !model.voices.contains(where: { $0.id == preferences.voiceID }) {
+                            Text("Saved voice (\(preferences.voiceID))").tag(preferences.voiceID)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                if let error = model.loadError {
+                    HStack {
+                        warning(error)
+                        Spacer()
+                        Button("Reload Voices") { Task { await model.loadFromAccount() } }
+                            .controlSize(.small)
                     }
                 }
-                HStack {
-                    if model.isLoading { ProgressView().controlSize(.small) }
-                    Spacer()
-                    Button("Reload Voices") { Task { await model.loadFromAccount() } }
-                    Button("Preview Voice") { model.previewVoice() }
-                        .disabled(!model.voices.contains { $0.id == preferences.voiceID })
-                }
-                if let error = model.loadError { warning(error) }
 
                 Picker("Model", selection: $preferences.model) {
                     ForEach(model.models) { Text($0.name).tag($0.id) }
@@ -85,14 +99,14 @@ struct SettingsView: View {
         }
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
-    }
-
     private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.caption)
-            .foregroundStyle(.orange)
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .foregroundStyle(.orange)
+        .accessibilityElement(children: .combine)
     }
 }
 
