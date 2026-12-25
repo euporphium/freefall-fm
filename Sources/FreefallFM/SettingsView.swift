@@ -102,6 +102,7 @@ private struct HotKeyRecorder: View {
             monitor == nil ? start() : finish()
         }
         .accessibilityLabel("Stop speaking shortcut")
+        .accessibilityValue(model.preferences.stopHotKey.display)
         .onDisappear { if monitor != nil { finish() } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             if monitor != nil { finish() }

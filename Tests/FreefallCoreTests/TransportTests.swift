@@ -54,6 +54,33 @@ struct TransportTests {
         }
     }
 
+    @Test func voicesAreDecodedAndSortedByName() async throws {
+        let server = try await LoopbackServer(.http(status: "200 OK", body: Data(#"""
+            {"voices":[{"voice_id":"b","name":"Zed","preview_url":null},
+                       {"voice_id":"a","name":"Amy","preview_url":"https://example.com/a.mp3"}],
+             "has_more":false,"total_count":2,"next_page_token":null}
+            """#.utf8)))
+        let provider = ElevenLabsProvider(apiKey: { "test-key" }, baseURL: server.baseURL)
+
+        let voices = try await provider.voices()
+
+        #expect(voices.map(\.name) == ["Amy", "Zed"])
+        #expect(voices.first?.previewURL?.absoluteString == "https://example.com/a.mp3")
+        #expect(server.received.first?.contains("GET /v2/voices?page_size=100") == true)
+    }
+
+    @Test func modelsAreFilteredToSpeechAndCarryTheirLimits() async throws {
+        let server = try await LoopbackServer(.http(status: "200 OK", body: Data(#"""
+            [{"model_id":"eleven_v4_turbo","name":"Turbo","can_do_text_to_speech":true,
+              "maximum_text_length_per_request":1234},
+             {"model_id":"sts_only","name":"Changer","can_do_text_to_speech":false}]
+            """#.utf8)))
+        let provider = ElevenLabsProvider(apiKey: { "test-key" }, baseURL: server.baseURL)
+
+        #expect(try await provider.models().map(\.id) == ["eleven_v4_turbo"])
+        #expect(provider.characterLimit(model: "eleven_v4_turbo") == 1234)
+    }
+
     @Test func anUnreachableServerIsANetworkError() async {
         let provider = ElevenLabsProvider(apiKey: { "test-key" }, baseURL: "http://127.0.0.1:1")
         do {

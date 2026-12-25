@@ -9,6 +9,8 @@ public final class AudioPlayer: AudioOutput {
     /// Buffers scheduled but not yet heard, for the current playback only.
     private var outstanding = 0
     private var playback = 0
+    /// Calls to `play` that have not returned, including ones being cancelled.
+    private var activePlays = 0
     private var idleShutdown: Task<Void, Never>?
 
     /// Audio gathered before starting, to ride out gaps between network chunks.
@@ -26,8 +28,24 @@ public final class AudioPlayer: AudioOutput {
         stop()
         let current = playback
         engine.connect(node, to: engine.mainMixerNode, format: format)
-        defer { scheduleIdleShutdown() }
+        activePlays += 1
+        defer {
+            activePlays -= 1
+            scheduleIdleShutdown()
+        }
+        do {
+            try await stream(audio, format: format, playback: current)
+        } catch {
+            // Silence what was already buffered, unless a newer playback owns the node.
+            if current == playback { stop() }
+            throw error
+        }
+    }
 
+    private func stream(
+        _ audio: AsyncThrowingStream<Data, Error>, format: AVAudioFormat, playback current: Int
+    ) async throws {
+        let sampleRate = format.sampleRate
         var decoder = PCM16Decoder()
         var frames = 0
         var started = false
@@ -53,7 +71,6 @@ public final class AudioPlayer: AudioOutput {
         let deadline = ContinuousClock.now + .seconds(Double(frames) / sampleRate + 5)
         while outstanding > 0, current == playback {
             guard engine.isRunning, ContinuousClock.now < deadline else {
-                stop()
                 throw SpeechError.audio("The audio device changed.")
             }
             try await Task.sleep(for: .milliseconds(30))
@@ -90,9 +107,10 @@ public final class AudioPlayer: AudioOutput {
 
     /// Releases the output device once nothing has played for a while.
     private func scheduleIdleShutdown() {
+        idleShutdown?.cancel()
         idleShutdown = Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.activePlays == 0 else { return }
             self.node.stop()
             self.engine.stop()
         }
